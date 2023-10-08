@@ -10,6 +10,8 @@
 #include <iostream>
 #include <vector>
 
+#define USE_ONEAPI_SEARCH 1
+
 #ifdef ADD_FPGA_SUPPORT
 #include <iostream>
 #include <fstream>
@@ -33,64 +35,74 @@ double diff(timespec start, timespec end);
 using namespace std;
 using namespace std::chrono;
 
-vector<vector<int>> oneapi_radiussearch(pcl::PointCloud<pcl::PointXYZ>::Ptr cloud, FPDS_t *esp_array) {
-	cout<<"\n";
-	//local 
-	auto num_points = cloud->size();
-	vector<vector<int>> oneapi_neighbours(num_points, vector<int>());
-	
+
+void get_active_map_using_oneapi_search(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbors, INT32_t num_points){
+	cout<<"Using get_active_map_using_oneapi_search\n";
+	//local
+	pcl::PointCloud<pcl::PointXYZ>::Ptr cloud (new pcl::PointCloud<pcl::PointXYZ>);
+
+	cloud->points.resize (num_points);
+
+	//transform input data into PointCloud format;
+	for (size_t i = 0; i < cloud->size (); ++i)
+	{
+			(*cloud)[i].x = x[i].val[0];
+			(*cloud)[i].y = x[i].val[1];
+			(*cloud)[i].z = x[i].val[2];
+	}
+
 	// create kd-tree
 	pcl::oneapi::KdTreeFLANN<pcl::PointXYZ> s_kdtree_oneapi(false);
 	cloud->width = cloud->size();
 	cloud->height = 1;
 	s_kdtree_oneapi.setInputCloud (cloud);
 
-	auto start = high_resolution_clock::now();
 	// split into sub-clouds
 	unordered_map<float, pair<pcl::PointCloud<pcl::PointXYZ>, vector<int>>> list_clouds;
-	for (auto i =0; i<num_points; ++i) {
-		if (list_clouds.find(esp_array[i]) == list_clouds.end()){
-			pcl::PointCloud<pcl::PointXYZ> new_cloud;
-			vector<int> new_indices;
-			list_clouds[esp_array[i]]=make_pair(new_cloud,new_indices);
-		}
-		list_clouds[esp_array[i]].first.emplace_back((*cloud)[i].x, (*cloud)[i].y, (*cloud)[i].z);
-		list_clouds[esp_array[i]].second.push_back(i);
+	std::set<float> unique_radius;
+	bool is_unique_radius_greater_1 = true;
+	for(auto i =0; i<num_points; ++i){
+		unique_radius.insert(esp_array[i]);
 	}
-	//auto end = high_resolution_clock::now();
-
-	//auto duration = duration_cast<milliseconds>(end - start);
-	//cout << "Spliting cloud took "<< duration.count() << " milliseconds to complete"<< endl;
-
-	//start = high_resolution_clock::now();
+	if (unique_radius.size() > 1) {
+		for (auto i =0; i<num_points; ++i) {
+			if (list_clouds.find(esp_array[i]) == list_clouds.end()){
+				pcl::PointCloud<pcl::PointXYZ> new_cloud;
+				vector<int> new_indices;
+				list_clouds[esp_array[i]]=make_pair(new_cloud,new_indices);
+			}
+			list_clouds[esp_array[i]].first.emplace_back((*cloud)[i].x, (*cloud)[i].y, (*cloud)[i].z);
+			list_clouds[esp_array[i]].second.push_back(i);
+		}
+	} else {
+		// If vertor is empty that indicates need to use default indices
+		is_unique_radius_greater_1 = false;
+		vector<int> new_indices;
+		list_clouds[*unique_radius.begin()]=make_pair(*cloud, new_indices);
+	}
+	
 	// run radius search
 	for (auto it=list_clouds.begin(); it != list_clouds.end(); ++it){
 		std::vector<pcl::Indices> k_indices;
 		std::vector<std::vector<float>> k_distances;
 		auto radius = it->first;
-		//auto sub_cloud = it->second.first;
+
 		it->second.first.width = it->second.first.size();
 		it->second.first.height = 1;
 		s_kdtree_oneapi.radiusSearch(it->second.first, radius, k_indices, k_distances);
-		
+
 		// Update neighbors
-		//vector<int> old_indices = it->second.second;
 		for(auto i=0; i< k_indices.size(); ++i) {
+			auto index = is_unique_radius_greater_1 ? it->second.second[i] : i;
 			for(auto j=0; j<k_indices[i].size(); ++j)
-			oneapi_neighbours[it->second.second[i]].push_back(k_indices[i][j]);
+			neighbors[index].push_back(k_indices[i][j]);
 		}
 	}
-	auto end = high_resolution_clock::now();
-
-	auto duration = duration_cast<milliseconds>(end - start);
-	cout << "oneAPI radius search took "<< duration.count() << " milliseconds to complete"<< endl;
-
-  cout<<"\n\n\n";
-	return oneapi_neighbours;
 }
 
 void get_active_map(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbors, INT32_t num_points)
 {
+	cout<<"Using get_active_map\n";
     pcl::PointCloud<pcl::PointXYZ>::Ptr cloud (new pcl::PointCloud<pcl::PointXYZ>);
 
     cloud->points.resize (num_points);
@@ -103,93 +115,15 @@ void get_active_map(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbor
         (*cloud)[i].z = x[i].val[2];
     }
 
-		// call one api radius search
-    //auto start = high_resolution_clock::now();
-		cout<<"\n===================warm-up=============\n";
-    oneapi_radiussearch(cloud, esp_array);
-		cout<<"\n===================real call=============\n";
-		oneapi_radiussearch(cloud, esp_array);
-    //auto end = high_resolution_clock::now();
-
-    //auto duration = duration_cast<milliseconds>(end - start);
-    //cout << "oneAPI radius search took "<< duration.count() << " second(s) to complete"<< endl;
-
-
-
     pcl::KdTreeFLANN<pcl::PointXYZ> kdtree(false);
+
     kdtree.setInputCloud (cloud);
-		auto start = high_resolution_clock::now();
-	/*	cout<<"------------------- Sub cloud compiting starts here ------------------\n";
-		// oneAPI code change
-		//------------------------------- split the cloud end ----------------------
-		//{
-			pcl::oneapi::KdTreeFLANN<pcl::PointXYZ> s_kdtree_oneapi(false);
-			cloud->width = cloud->size();
-			cloud->height = 1;
-			s_kdtree_oneapi.setInputCloud (cloud);
-
-			// split the cloud into sub clouds
-			vector<vector<int>> oneapi_neighbours(num_points, vector<int>());
-			unordered_map<float, pair<pcl::PointCloud<pcl::PointXYZ>, vector<int>>> list_clouds;
-			for (auto i =0; i<num_points; ++i) {
-				if (list_clouds.find(esp_array[i]) == list_clouds.end()){
-					pcl::PointCloud<pcl::PointXYZ> new_cloud;
-					vector<int> new_indices;
-					list_clouds[esp_array[i]]=make_pair(new_cloud,new_indices);
-				}
-				list_clouds[esp_array[i]].first.emplace_back(x[i].val[0], x[i].val[1], x[i].val[2]);
-				list_clouds[esp_array[i]].second.push_back(i);
-			}
-			cout<<"------------------- spliting completed successfully ------------------\n";
-			for (auto it=list_clouds.begin(); it != list_clouds.end(); ++it){
-				//pcl::oneapi::KdTreeFLANN<pcl::PointXYZ> s_kdtree_oneapi(false);
-				std::vector<pcl::Indices> k_indices;
-				std::vector<std::vector<float>> k_distances;
-				auto radius = it->first;
-				auto sub_cloud = it->second.first;
-				//s_kdtree_oneapi.setInputCloud (sub_cloud.makeShared());
-				//cout<<"radius ="<<radius<<endl;
-				//cout<<"sub_cloud.size()"<<sub_cloud.size()<<endl;
-				sub_cloud.width = sub_cloud.size();
-				sub_cloud.height = 1;
-				s_kdtree_oneapi.radiusSearch(sub_cloud, radius, k_indices, k_distances);
-				cout<<"k_indices[0] = "<<k_indices[0][0]<<" size of k_distances [0] "<<k_distances[0][0]<<endl;
-				cout<<"k_indices[0] = "<<k_indices[0][1]<<" size of k_distances [0] "<<k_distances[0][1]<<endl;
-
-				// Update neighbors
-				vector<int> old_indices = it->second.second;
-				for(auto i=0; i< k_indices.size(); ++i) {
-					for(auto j=0; j<k_indices[i].size(); ++j)
-					oneapi_neighbours[old_indices[i]].push_back(k_indices[i][j]);
-				}
-
-				for (int i=0; i<10; ++i){
-					cout<<"oneAPI no of neighbors ["<<i<<"] = "<<oneapi_neighbours[i].size()<<endl;
-				}
-			}
-		//}
-		cout<<"------------------- Sub cloud compiting ends here ------------------\n";
-		//------------------------------- split the cloud end ----------------------
-		// oneAPI code change
-		unordered_map<float, INT32_t> unique_radiuses;
-
-		pcl::oneapi::KdTreeFLANN<pcl::PointXYZ> kdtree_oneapi(true);
-		cloud->width = cloud->size();
-		cloud->height = 1;
-		kdtree_oneapi.setInputCloud (cloud);
-		double max_dist = 1.58469;
-  	std::vector<pcl::Indices> k_indices;
-  	std::vector<std::vector<float>> k_distances;
-  	kdtree_oneapi.radiusSearch (*cloud, max_dist, k_indices, k_distances);
-		cout<<"k_indices[0] = "<<k_indices[0][0]<<" size of k_distances [0] "<<k_distances[0][0]<<endl;
-		cout<<"k_indices[0] = "<<k_indices[0][1]<<" size of k_distances [0] "<<k_distances[0][1]<<endl;*/
 
     pcl::PointXYZ searchPoint;
 
     std::vector<int> pointIdxRadiusSearch;
     std::vector<float> pointRadiusSquaredDistance;
 
-		int count = 0;
     for (size_t i=0; i< num_points; i++) 
     {
         searchPoint.x = x[i].val[0];
@@ -197,40 +131,26 @@ void get_active_map(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbor
         searchPoint.z = x[i].val[2];
 
         float radius = esp_array[i];
+		//cout << "i=" << i << "; eps=" << radius << endl;
 
         int num_of_neighbors = kdtree.radiusSearch (searchPoint, radius, pointIdxRadiusSearch, pointRadiusSquaredDistance);
         if ( num_of_neighbors > 0 )  //found neighboring points
         {
+			//cout << "num_of_neighbors = " << num_of_neighbors << endl;
             for (size_t j = 0; j < num_of_neighbors; ++j) //j is point in neighborhood
             {   
 				//cout << "j=" << j <<  "pointIdxRadiusSearch[j]" << pointIdxRadiusSearch[j] << endl;
                 //active[pointIdxRadiusSearch[j]] = 1;
-								neighbors[i].push_back(pointIdxRadiusSearch[j]);
+				neighbors[i].push_back(pointIdxRadiusSearch[j]);
                 //cout << "    "  <<   (*cloud)[ pointIdxRadiusSearch[j] ].x 
                 //<< " " << (*cloud)[ pointIdxRadiusSearch[j] ].y 
                 //<< " " << (*cloud)[ pointIdxRadiusSearch[j] ].z 
                 //<< " (squared distance: " << pointRadiusSquaredDistance[j] << ")" << std::endl;
             }
-						count++;
         }
     }
-    auto end = high_resolution_clock::now();
-
-    auto duration = duration_cast<milliseconds>(end - start);
-    cout << "radius search took "<< duration.count() << " milliseconds to complete\n\n"<< endl;
-
-		/*// test result
-		for (int i=0; i<num_points; ++i){
-			if (neighbors[i].size() != oneapi_neighbours[i].size())
-			{
-				cout<<"oneAPI neighbore calculation did not give same result\n";
-				break;
-			}
-		}*/
   
 }
-
-
 
 /*--------------------------------------------------------------------------*
  * \brief This function calculates Euclidean distance in 3D space
@@ -684,7 +604,14 @@ void dbscan_adaptiveK(
 	//use KDTree to index the point cloud
 	auto start = high_resolution_clock::now();
 	vector<int> neighbors[num_points]; //list of neighbors for each point
+
+#ifdef USE_ONEAPI_SEARCH
+		get_active_map_using_oneapi_search(x, esp_array, neighbors, num_points);
+#else
     get_active_map(x, esp_array, neighbors, num_points);
+#endif
+
+
 	auto stop = high_resolution_clock::now();
 	auto duration = duration_cast<microseconds>(stop - start);
     cout << "run time in ms:" << duration.count() << endl;
