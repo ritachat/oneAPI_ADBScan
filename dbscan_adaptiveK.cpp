@@ -94,8 +94,7 @@ void get_active_map_using_oneapi_search(LiDAR_data_3D_t *x, FPDS_t *esp_array, v
 		// Update neighbors
 		for(auto i=0; i< k_indices.size(); ++i) {
 			auto index = is_unique_radius_greater_1 ? it->second.second[i] : i;
-			for(auto j=0; j<k_indices[i].size(); ++j)
-			neighbors[index].push_back(k_indices[i][j]);
+			neighbors[index].assign(k_indices[i].begin(), k_indices[i].end());
 		}
 	}
 }
@@ -115,7 +114,7 @@ void get_active_map(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbor
         (*cloud)[i].z = x[i].val[2];
     }
 
-    pcl::KdTreeFLANN<pcl::PointXYZ> kdtree(false);
+    pcl::KdTreeFLANN<pcl::PointXYZ> kdtree;
 
     kdtree.setInputCloud (cloud);
 
