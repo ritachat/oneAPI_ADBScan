@@ -5,12 +5,14 @@
 #include <pcl/point_cloud.h>
 #include <pcl/oneapi/kdtree/kdtree_flann.h>
 #include <pcl/kdtree/kdtree_flann.h>
+#include <pcl/oneapi/octree/octree.hpp>
 #include <chrono>
 
 #include <iostream>
 #include <vector>
 
-#define USE_ONEAPI_SEARCH 1
+//#define USE_ONEAPI_SEARCH_KDTREE 1
+#define USE_ONEAPI_SEARCH_OCTREE 1
 
 #ifdef ADD_FPGA_SUPPORT
 #include <iostream>
@@ -35,9 +37,58 @@ double diff(timespec start, timespec end);
 using namespace std;
 using namespace std::chrono;
 
+void get_active_map_using_oneapi_search_octree(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbors, INT32_t num_points) {
+	cout<<"Using get_active_map_using_oneapi_search_octree\n";
+	//local
+  const int max_answers = 333;
 
-void get_active_map_using_oneapi_search(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbors, INT32_t num_points){
-	cout<<"Using get_active_map_using_oneapi_search\n";
+	std::vector<float> radiuses;
+	std::vector<pcl::oneapi::Octree::PointType> cloud;
+	cloud.resize (num_points);
+	radiuses.resize(num_points);
+	//transform input data into PointCloud format;
+	for (size_t i = 0; i < cloud.size(); ++i)
+	{
+			(cloud)[i].x = x[i].val[0];
+			(cloud)[i].y = x[i].val[1];
+			(cloud)[i].z = x[i].val[2];
+			radiuses[i] = esp_array[i];
+	}
+
+	pcl::oneapi::Octree::PointCloud cloud_device;
+	cloud_device.upload(cloud);
+
+	//gpu build
+	pcl::oneapi::Octree octree_device;
+	octree_device.setCloud(cloud_device);
+	octree_device.build();
+
+	//upload queries
+	pcl::oneapi::Octree::Queries queries_device;
+	pcl::oneapi::Octree::Radiuses radiuses_device;
+	queries_device.upload(cloud);
+	radiuses_device.upload(radiuses);
+
+  //prepare output buffers on device
+	pcl::oneapi::NeighborIndices result_device(queries_device.size(), max_answers);
+
+	octree_device.radiusSearch(queries_device, radiuses_device, max_answers, result_device);
+
+	//download results
+	std::vector<int> sizes;
+	result_device.sizes.download(sizes);
+	std::vector<int> downloaded_buffer;
+	result_device.data.download(downloaded_buffer);
+	for(std::size_t i = 0; i < num_points; ++i)
+	{
+		int beg = i * max_answers;
+		int end = beg + sizes[i];
+		neighbors[i].assign(downloaded_buffer.begin() + beg, downloaded_buffer.begin() + end);
+	}
+}
+
+void get_active_map_using_oneapi_search_kdtree(LiDAR_data_3D_t *x, FPDS_t *esp_array, vector<int> *neighbors, INT32_t num_points){
+	cout<<"Using get_active_map_using_oneapi_search_kdtree\n";
 	//local
 	pcl::PointCloud<pcl::PointXYZ>::Ptr cloud (new pcl::PointCloud<pcl::PointXYZ>);
 
@@ -604,8 +655,10 @@ void dbscan_adaptiveK(
 	auto start = high_resolution_clock::now();
 	vector<int> neighbors[num_points]; //list of neighbors for each point
 
-#ifdef USE_ONEAPI_SEARCH
-		get_active_map_using_oneapi_search(x, esp_array, neighbors, num_points);
+#if defined(USE_ONEAPI_SEARCH_KDTREE)
+		get_active_map_using_oneapi_search_kdtree(x, esp_array, neighbors, num_points);
+#elif defined(USE_ONEAPI_SEARCH_OCTREE)
+		get_active_map_using_oneapi_search_octree(x, esp_array, neighbors, num_points);
 #else
     get_active_map(x, esp_array, neighbors, num_points);
 #endif

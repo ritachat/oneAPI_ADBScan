@@ -13,4 +13,4 @@ link_directories(${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
 
 add_executable (doDBSCAN dbscan_adaptiveK.cpp main.cpp)
-target_link_libraries (doDBSCAN pcl_oneapi_kdtree pcl_kdtree pcl_io -lsycl)
+target_link_libraries (doDBSCAN pcl_oneapi_kdtree pcl_kdtree pcl_io -lsycl pcl_octree pcl_oneapi_octree)
