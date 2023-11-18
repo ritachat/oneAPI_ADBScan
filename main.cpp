@@ -10,8 +10,10 @@
 #include <time.h>
 #include <cstdlib>
 #include <vector>
+#include <chrono>
 
 using namespace std;
+using namespace chrono;
 
 typedef struct _point
 {
@@ -504,7 +506,7 @@ int main(int argc, char *argv[])
 	
 	/* Number of iterations */
 	
-	num_iter = 1;
+	num_iter = 5;
 	/*
 	 * Load LiDAR data points
 	 */
@@ -606,13 +608,18 @@ int main(int argc, char *argv[])
 					double avr = 0.0;
 					for (int i = 0; i < num_iter; i++)
 					{
-						clock_gettime(clk_id, &t1); /* CLOCK_PROCESS_CPUTIME_ID */
-					
+						//clock_gettime(clk_id, &t1); /* CLOCK_PROCESS_CPUTIME_ID */
+						auto start = high_resolution_clock::now();
+						
 						dbscan_adaptiveK(xyz_n, p_k_floor, p_esp, p_class, p_type, num_points);
-					
-						clock_gettime(clk_id, &t2);		
-						cout << i << ". CPU: ADBScan execution time: "  << diff(t1, t2) << " [s]" << endl;
-						total += diff(t1, t2);
+						
+						auto stop = high_resolution_clock::now();
+						auto duration = duration_cast<microseconds>(stop - start);
+						cout << i << ". CPU: ADBScan execution time: "  << duration.count() << " [us]" << endl;
+						total += duration.count();
+						//clock_gettime(clk_id, &t2);		
+						//cout << i << ". CPU: ADBScan execution time: "  << diff(t1, t2) << " [s]" << endl;
+						//total += diff(t1, t2);
 					}
 					if (num_iter > 1)
 					{

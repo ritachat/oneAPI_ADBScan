@@ -7,12 +7,13 @@
 #include <pcl/kdtree/kdtree_flann.h>
 #include <pcl/oneapi/octree/octree.hpp>
 #include <chrono>
+#include <queue>
 
 #include <iostream>
 #include <vector>
 
-//#define USE_ONEAPI_SEARCH_KDTREE 1
-#define USE_ONEAPI_SEARCH_OCTREE 1
+#define USE_ONEAPI_SEARCH_KDTREE 1
+//#define USE_ONEAPI_SEARCH_OCTREE 1
 
 #ifdef ADD_FPGA_SUPPORT
 #include <iostream>
@@ -669,41 +670,28 @@ void dbscan_adaptiveK(
     cout << "run time in ms:" << duration.count() << endl;
 
 	/* Group points into objects */
-	for (int i = 0; i < num_points; i++)
-	{
-		touched[i] = 0;
-	}
+	memset(touched, 0, sizeof(UINT8_t)*num_points);
 		
 	for (int i = 0; i < num_points; i++)
 	{
-		k = k_array[i];
-		esp = esp_array[i];
 		if (touched[i] == 0)
 		{
-			ob = x[i];
-			//dist(ob, x, D, num_points);
-			//listInit(&list[0], num_points);
-			//length = find(D, esp, num_points, &list[0]);
+			k = k_array[i];
+			esp = esp_array[i];
+			//ob = x[i];
 
-			//active_count = 0;
-			//for (int j = 0; j < num_points; j++)
-			//{
-			//	t0 = ob.val[0] - x[j].val[0];
-			//	t1 = ob.val[1] - x[j].val[1];
-			//	t2 = ob.val[2] - x[j].val[2];
-			//	Dist = sqrt(t0*t0 + t1*t1 + t2*t2);
-			//	active[j] = (Dist <= esp) ? 1 : 0;
-			//	active_count = (Dist <= esp) ? active_count + 1 : active_count;
-			//} 
-			for (int j = 0; j < num_points; j++)  //set all active[] to 0
-			    active[j] = 0;
-			
+			queue<INT32_t> active_q;
+
+			memset(active, 0, sizeof(INT32_t)*num_points);
+
 			//look up KDTree to find neighboring points
 			active_count = neighbors[i].size();
 			if ( active_count > 0 ) 
 			{
-				for (int j = 0; j < active_count; j++)
-					active[neighbors[i][j]] = 1;//the index of neighbors indexed 
+				for (int j = 0; j < active_count; j++){
+					active[neighbors[i][j]] = 1;//the index of neighbors indexed
+					active_q.push(neighbors[i][j]);
+				}
 			}
 
 			length = active_count;
@@ -712,78 +700,51 @@ void dbscan_adaptiveK(
 			{
 				type[i] = -1;
 				oclass[i] = -1;
-			}
-				
-			if (length == 1)
+			} else if (length == 1)
 			{
 				type[i] = -1;
 				oclass[i] = -1;
 				touched[i] = 1;
-			}
-				
-			if (length >= k + 1)
+			}else if (length >= k + 1)
 			{
 				type[i] = 1;
 				oclass[i] = no;
 
-				for (int j = 0; j < num_points; j++)
+				for (int j = 0; j < length; j++)
 				{
-					oclass[j] = active[j] ? no : oclass[j];
+					oclass[neighbors[i][j]]=no;
 				}
 				
-				while(active_count)
+				//while(active_count)
+				while(!active_q.empty())
 				{
-					for (ind = 0; ind < num_points; ind++)
+					ind = active_q.front(); active_q.pop();
+					/*for (ind = 0; ind < num_points; ind++)
 					{
 						if (active[ind])
 						{
 							break;
 						}
-					}
+					}*/
 						
-					if(active[ind])
-					{
-						ob = x[ind];
+					//if(active[ind])
+					//{
 						touched[ind] = 1;
 						
 						//listRemoveItem(&list[0], ind);
 						active[ind] = 0;
-						active_count = active_count - 1;
-					
-						//dist(ob, x, D, num_points);
-						//listInit(&list[1], num_points);
-						//length = find(D, esp, num_points, &list[1]);
-						/*active1_count = 0;					
-						for (int j = 0; j < num_points; j++)
-						{
-							t0 = ob.val[0] - x[j].val[0];
-							t1 = ob.val[1] - x[j].val[1];
-							t2 = ob.val[2] - x[j].val[2];
-							Dist = sqrt(t0*t0 + t1*t1 + t2*t2);
-							active1[j] = (Dist <= esp) ? 1 : 0;
-							active1_count = (Dist <= esp) ? active1_count + 1 : active1_count;
-						}  */
+						//active_count = active_count - 1;
 
-						for (int j = 0; j < num_points; j++)  //set all active[] to 0
-			                active1[j] = 0;
-			
-			            //look up KDTree to find neighboring points
-			            active1_count = neighbors[ind].size();
-			            if ( active1_count > 0 ) 
-			            {
-				            for (int j = 0; j < active1_count; j++)
-					            active1[neighbors[ind][j]] = 1;//the index of neighbors indexed 
-			            }
+						//look up KDTree to find neighboring points
+						length = neighbors[ind].size();
 
-						length = active1_count;
-					
 						if (length > 1)
 						{
 							type[ind] = (length >= k + 1) ? 1 : 0;
 							
-							for (int j = 0; j < num_points; j++)
+							for(int m=0; m<length; ++m)
 							{
-								if (active1[j])
+								auto j = neighbors[ind][m];
 								{
 									oclass[j] = no;
 
@@ -794,15 +755,15 @@ void dbscan_adaptiveK(
 										/* Add this point to the main object list only if it is NOT already in the list  */
 										if (active[j] == 0)
 										{
-											//listAddItem(&list[0], j);
 											active[j] = 1;
-											active_count = active_count + 1;
+											//active_count = active_count + 1;
+											active_q.push(j);
 										}
 									}
 								}
 							}
 						}
-					}
+					//}
 				}
 				no = no + 1;
 			}
