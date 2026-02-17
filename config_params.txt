@@ -1,0 +1,6 @@
+subsample_ratio = 5
+x_filter_back = -1000
+y_filter_left = 1000
+y_filter_right = -1000
+z_filter = 6
+Z_based_ground_removal = 1

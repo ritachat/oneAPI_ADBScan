@@ -12,7 +12,7 @@
 #include <iostream>
 #include <vector>
 
-#define USE_ONEAPI_SEARCH_KDTREE 1
+//#define USE_ONEAPI_SEARCH_KDTREE 1
 //#define USE_ONEAPI_SEARCH_OCTREE 1
 
 #ifdef ADD_FPGA_SUPPORT

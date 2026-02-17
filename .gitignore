@@ -1,0 +1,38 @@
+# Build artifacts
+build/
+cmake-build-*/
+*.o
+*.so
+*.a
+
+# Executables
+doDBSCAN
+adbscan
+
+# Output files
+output*.txt
+*.png
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.pyc
+
+# Data (large files)
+*.csv
+input_files.tar.gz
+
+# OS
+.DS_Store

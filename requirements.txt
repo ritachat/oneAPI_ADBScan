@@ -1,0 +1,137 @@
+# oneAPI ADBScan - System Requirements
+# Based on validated working environment: awm@10.2.108.61
+
+## Operating System
+Ubuntu 22.04.5 LTS
+Kernel: Linux 5.x or higher
+
+## Hardware
+CPU: Intel Core i9-7900X @ 3.30GHz (Skylake-X architecture)
+      - Any Intel CPU with AVX2 support recommended
+      - Skylake (6th gen) or newer for best compatibility
+RAM: 16GB minimum, 64GB recommended for large datasets
+Storage: 10GB for software + dataset size
+
+## Build Tools
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0
+cmake version 3.22.1
+make 4.3
+
+## Intel oneAPI Base Toolkit
+Version: 2022.0.1
+Components required:
+  - Intel oneAPI DPC++/C++ Compiler (icpx)
+  - Intel oneAPI Threading Building Blocks (TBB)
+  - Intel oneAPI Math Kernel Library (MKL)
+  
+Installation:
+  Download from: https://www.intel.com/content/www/us/en/developer/tools/oneapi/base-toolkit.html
+  Install location: /opt/intel/oneapi/compiler/2022.0.1/
+  
+Environment setup:
+  source /opt/intel/oneapi/setvars.sh
+
+## C++ Libraries (via apt)
+libeigen3-dev (3.4.0-2ubuntu2)
+  - Lightweight C++ template library for linear algebra
+
+libboost-all-dev (1.74.0.3ubuntu7)
+  - Boost C++ Libraries (complete suite)
+  - Key components: filesystem, iostreams, system, serialization, date_time
+
+libflann-dev (1.9.1+dfsg-11)
+  - Fast Library for Approximate Nearest Neighbors
+  - Required for KDTree operations
+
+libqhull-dev (8.0.2)
+  - Convex hull computation library
+
+## Point Cloud Library (PCL)
+Standard PCL: 1.12.1+dfsg-3build1
+  Install: sudo apt install libpcl-dev
+  
+  Runtime libraries installed:
+    - libpcl-common1.12
+    - libpcl-io1.12
+    - libpcl-kdtree1.12
+    - libpcl-octree1.12
+    - libpcl-filters1.12
+    - libpcl-search1.12
+    - libpcl-segmentation1.12
+    - libpcl-registration1.12
+    - libpcl-sample-consensus1.12
+
+Intel oneAPI PCL Extensions: 1.12.1 (Custom Build - June 2022)
+  Location: /usr/local/lib/
+  
+  GPU-accelerated libraries:
+    - libpcl_oneapi_containers.so.1.12.1 (62K)
+    - libpcl_oneapi_kdtree.so.1.12.1 (1.4M) - Primary bottleneck optimization
+    - libpcl_oneapi_octree.so.1.12.1 (608K)
+    - libpcl_oneapi_registration.so.1.12.1 (22K)
+    - libpcl_oneapi_registration_omp.so.1.12.1 (343K)
+    - libpcl_oneapi_sample_consensus.so.1.12.1
+    - libpcl_oneapi_search.so.1.12.1
+    - libpcl_oneapi_segmentation.so.1.12.1
+    - libpcl_oneapi_surface.so.1.12.1
+    - libpcl_oneapi_utils.so.1.12.1
+  
+  Note: These are custom Intel builds NOT available via apt
+  Source: Intel internal PCL fork with oneAPI/SYCL acceleration
+  Contact Intel or use provided binaries
+
+## Python (for visualization)
+Python 3.10.12
+
+Python packages:
+  matplotlib==3.10.8
+  numpy==2.3.2
+
+Install via pip:
+  pip3 install matplotlib==3.10.8 numpy==2.3.2
+
+## Installation Script (Ubuntu 22.04)
+
+### 1. Install system packages
+sudo apt update
+sudo apt install -y \
+    build-essential \
+    cmake \
+    git \
+    gcc-11 \
+    g++-11 \
+    libeigen3-dev \
+    libboost-all-dev \
+    libflann-dev \
+    libqhull-dev \
+    libpcl-dev \
+    python3 \
+    python3-pip
+
+### 2. Install Intel oneAPI Base Toolkit 2022.0.1
+# Download from Intel website and install to /opt/intel/oneapi/
+# Then source the environment:
+source /opt/intel/oneapi/setvars.sh
+
+### 3. Install Intel oneAPI PCL libraries
+# Contact Intel for access to oneAPI PCL binaries
+# Or copy from validated system:
+# scp -r validated_system:/usr/local/lib/libpcl_oneapi* /usr/local/lib/
+# scp -r validated_system:/usr/local/include/pcl-oneapi-1.12 /usr/local/include/
+# sudo ldconfig
+
+### 4. Install Python packages
+pip3 install matplotlib==3.10.8 numpy==2.3.2
+
+## Validation
+Verified working configuration:
+  System: Intel Core i9-7900X, Ubuntu 22.04.5 LTS
+  Dataset: 4.99M LIDAR points → 9,744 filtered points
+  Performance: ~137 seconds average execution time
+  Output: 6 clusters detected
+
+## Notes
+- The Intel oneAPI PCL libraries are CPU architecture-specific
+- Binaries built on Skylake-X may not work on newer architectures (Alder Lake+)
+- For different CPU architectures, rebuild oneAPI PCL from source
+- GPU acceleration requires Intel integrated GPU or discrete GPU with Level Zero support
